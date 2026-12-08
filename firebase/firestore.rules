@@ -1,0 +1,122 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isUser(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isManager() {
+      return isAuthenticated() && (
+        request.auth.token.email == 'manager@gympro.com' ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'manager')
+      );
+    }
+
+    function isEmployee() {
+      return isAuthenticated() && (
+        isManager() ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'employee')
+      );
+    }
+
+    // USERS COLLECTION
+    match /users/{userId} {
+      // Authenticated users can read member list/profiles
+      allow read: if isAuthenticated();
+      
+      // User can create their own profile, or manager can create/assign any profile
+      allow create: if isAuthenticated() && (isUser(userId) || isManager());
+
+      // Manager can update any profile (e.g. approve, change role, activate/suspend)
+      // Member can update their profile
+      allow update: if isAuthenticated() && (isUser(userId) || isManager());
+      
+      // Only Manager can delete profiles
+      allow delete: if isManager();
+    }
+
+    // ATTENDANCE COLLECTION
+    match /attendance/{attendanceId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update, delete: if isManager();
+    }
+
+    // PAYMENTS COLLECTION
+    match /payments/{paymentId} {
+      allow read: if isAuthenticated();
+      allow create, update, delete: if isManager();
+    }
+
+    // EQUIPMENT COLLECTION
+    match /equipment/{equipmentId} {
+      allow read: if isAuthenticated();
+      allow create, update, delete: if isManager();
+    }
+
+    // WORKOUTS COLLECTION
+    match /workouts/{workoutId} {
+      allow read, write: if isAuthenticated();
+    }
+    match /workouts/{userId}/logs/{logId} {
+      allow read, write: if isAuthenticated() && (isUser(userId) || isManager());
+    }
+
+    // BODY STATS COLLECTION
+    match /bodyStats/{userId}/logs/{logId} {
+      allow read, write: if isAuthenticated() && (isUser(userId) || isManager());
+    }
+
+    // DIET & WATER LOGS
+    match /dietWater/{userId}/logs/{logId} {
+      allow read, write: if isAuthenticated() && (isUser(userId) || isManager());
+    }
+
+    // NOTIFICATIONS COLLECTION
+    match /notifications/{notificationId} {
+      allow read, write: if isAuthenticated();
+    }
+
+    // REGISTRATION REQUESTS COLLECTION
+    match /registrationRequests/{requestId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update, delete: if isManager();
+    }
+
+    // ANNOUNCEMENTS COLLECTION
+    match /announcements/{announcementId} {
+      allow read: if isAuthenticated();
+      allow create, update, delete: if isManager();
+    }
+
+    // PHONE INDEX (Enables phone number lookup for login before authentication)
+    match /phoneIndex/{phone} {
+      allow read: if true;
+      allow create, update: if true;
+      allow delete: if isManager();
+    }
+
+    // EXERCISES COLLECTION (Available gym exercises configured by Manager)
+    match /exercises/{exerciseId} {
+      // Authenticated users can read gym exercises for the dropdown
+      allow read: if isAuthenticated();
+      // Only Manager can create, update, or delete exercises
+      allow create, update, delete: if isManager();
+    }
+
+    // GYM CONFIGURATION (pricing, closure dates, general settings)
+    match /gymConfig/{configId} {
+      allow read: if isAuthenticated();
+      allow write: if isManager();
+    }
+  }
+}
